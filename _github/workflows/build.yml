@@ -1,0 +1,38 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MinGW-w64
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+      - name: Build
+        run: |
+          x86_64-w64-mingw32-windres res/dnfix.rc -O coff -o dnfix.res.o
+          x86_64-w64-mingw32-gcc -O2 -s -Wall -municode -Wl,--subsystem,windows \
+            -o dnfix.exe src/dnfix.c dnfix.res.o \
+            -lshell32 -luser32 -ladvapi32 -lole32 -lpowrprof -lgdi32 -lgdiplus
+          sha256sum dnfix.exe | tee dnfix.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dnfix
+          path: |
+            dnfix.exe
+            dnfix.exe.sha256
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dnfix.exe
+            dnfix.exe.sha256
