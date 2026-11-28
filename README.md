@@ -92,7 +92,7 @@ The mechanism — EC → D-Notifier → `NV2080_CTRL_CMD_PERF_SET_AUX_POWER_STAT
 ```sh
 x86_64-w64-mingw32-windres res/dnfix.rc -O coff -o dnfix.res.o
 x86_64-w64-mingw32-gcc -O2 -s -municode -Wl,--subsystem,windows -o dnfix.exe src/dnfix.c dnfix.res.o \
-  -lshell32 -luser32 -ladvapi32 -lole32 -lpowrprof -lgdi32 -lgdiplus
+  -lshell32 -luser32 -ladvapi32 -lole32 -lpowrprof -lgdi32 -lgdiplus -luuid
 ```
 
 ## License
