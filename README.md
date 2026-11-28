@@ -1,93 +1,50 @@
-<p align="center">
-  <img src="docs/icon.png" width="112" alt="DNFix">
-</p>
+<img src="docs/icon.png" width="80" align="right" alt="">
 
-<h1 align="center">DNFix</h1>
+# Dell G16 / G15 GPU Wattage Fixer (DNFix)
 
-<p align="center">
-  <b>Your RTX 40 laptop GPU stuck at 30 W? One click, fixed.</b><br>
-  For Dell G15 5530 / G16 7630 and other laptops hit by Dell's "Laptop Mode" GPU power cap.
-</p>
+Fixes the GPU power limit getting stuck at 25/30/45 W on Dell G16 7630 and G15 5530 laptops.
 
-<p align="center">
-  <a href="../../releases/latest"><b>⬇ Download dnfix.exe</b></a> ·
-  <a href="#türkçe">Türkçe</a>
-</p>
+[Türkçe](#türkçe)
 
-<p align="center">
-  <img src="docs/screenshot.png" width="300" alt="DNFix panel">
-</p>
+## Background
 
----
+On these laptops the RTX 40 GPU should run at ~140 W, but it randomly drops to 25, 30 or 45 W (in games, after boot, after sleep) and sometimes stays there until a reboot. This happens on AC, at normal temperatures.
 
-## The problem
+The cause is the laptop's embedded controller (EC). It sends an ACPI D-Notifier (`Notify(GPU, 0xD1..0xD5)`) to the GPU, and the NVIDIA driver applies it as a lower aux power state, which clamps the power limit. Dell describes part of this behavior as "Laptop Mode" ([KB 000215120](https://www.dell.com/support/kbdoc/en-us/000215120)). Setting *D-Notifier Limit* to *D1 (Unlimited)* in NVIDIA's GPUMon removes the cap, which confirms the mechanism. The earlier VBIOS-update workaround no longer helps on BIOS 1.18 and later.
 
-Your GPU should run at **~140 W**. Randomly — mid-game, after boot, after sleep — it drops to **25, 30 or 45 W** and FPS collapses. It's on AC, on a desk, temperatures are fine. Sometimes it recovers, sometimes it's stuck until you reboot.
+## What it does
 
-It's not the NVIDIA driver and it's not thermals. The laptop's **embedded controller (EC)** sends an ACPI **D-Notifier** (`Notify(GPU, 0xD1..0xD5)`) to the GPU. The NVIDIA driver obeys and drops the GPU to a lower aux power state, clamping its power limit. Dell calls this ["Laptop Mode"](https://www.dell.com/support/kbdoc/en-us/000215120). BIOS updates, drivers, ISH/DTT tweaks and Dell support haven't fixed it.
+DNFix runs in the tray and reads the GPU power limit every 0.5 s. When the limit drops below 75 % of the default (max 100 W), it sets the aux power state back to P0 through `nvapi64.dll`. It also checks right after sleep/resume and AC changes.
 
-## What DNFix does
+It does not restore the limit when:
+- the GPU is at or above 95 °C, or
+- the battery is discharging while on AC (the adapter is already at its limit).
 
-DNFix sits in your tray and watches the GPU power limit. The moment the EC clamps it, DNFix puts the GPU back to full power — usually within half a second.
+If the EC keeps re-applying the cap (more than 40 times in 10 minutes), it slows down to one attempt every 10 s.
 
-- ⚡ **One click.** Double-click the exe, press *Yes*. No admin rights, no driver, no service.
-- 🔁 **Always on.** Starts with Windows. Re-checks instantly after sleep and AC changes.
-- 🛡️ **Safe by design.** Steps back if the GPU hits **95 °C**, or if your battery is draining while plugged in (adapter already maxed out). Backs off if the EC keeps fighting.
-- 🧩 **Touches nothing permanent.** No BIOS, no firmware, no Secure Boot changes. Anti-cheat friendly. Uninstall from the tray and it's gone.
+No driver, service, admin rights, BIOS or firmware changes are involved.
 
-## How to use
+## Usage
 
-1. Download **`dnfix.exe`** from [Releases](../../releases/latest).
-2. Double-click → **Yes**. The panel pops up and an icon appears next to your clock.
-3. That's it. Play your games.
+1. Download `dnfix.exe` from [Releases](../../releases/latest).
+2. Run it and confirm. It copies itself to `%LOCALAPPDATA%\DNFix` and adds a startup entry under `HKCU\...\Run`.
+3. Click the tray icon to see the current limit and status. Right-click for: Show, Fix now, Open log, Uninstall, Exit.
 
-| Tray icon | What it does |
-|---|---|
-| **Click** | Opens the panel: current GPU power limit, status, temperature, fixes so far |
-| **Right-click** | Show · Fix now · Open log · Uninstall · Exit |
-| **Hover** | Quick tooltip: limit and temperature |
+Log file: `%LOCALAPPDATA%\DNFix\dnfix.log`
 
-**Panel colors**
-
-- 🟢 **Korunuyor** (protected): full power
-- 🔴 **Kilit aktif** (cap active): EC clamped the GPU, DNFix is fixing it
-- 🟠 **Sıcak, bekliyor / Adaptör sınırda**: a safety guard is holding off on purpose
-
-Log: `%LOCALAPPDATA%\DNFix\dnfix.log`. Every fix is a line like `Kilit kaldirildi: 45 W -> 140 W OK`.
-
-> **Windows SmartScreen** may warn because the exe isn't code-signed. Click *More info → Run anyway*. The exe in Releases is built by GitHub Actions straight from this source, with its SHA-256 attached — you can check it or build it yourself.
-
-## Compatibility
-
-| Laptop | GPU | Status |
-|---|---|---|
-| Dell G16 7630 | RTX 4070 Laptop | ✅ Tested (driver 617.14) |
-| Dell G15 5530 | RTX 40 series | Should work — please report |
-| Alienware m16 R1 & other Dell RTX 40 | — | Unknown — please report |
-
-Tried it on another model? [Open an issue](../../issues) with your laptop, GPU, driver version and the log.
-
-## How it works
-
-```
-Dell EC ──ACPI Notify 0xD2..0xD5──▶ NVIDIA driver ──▶ aux power state P1..P4 ──▶ 25/30/45 W
-                                                         ▲
-DNFix ── nvapi64.dll (0x48E0847D, index 99) ─────────────┘  back to P0 = full power
-```
-
-DNFix reads the enforced power limit via NVML every 0.5 s. When it falls below 75 % of the default limit (max 100 W), it calls NVIDIA's internal aux-power setter through `nvapi64.dll` with an out-of-range index, which leaves the state at **P0**. This is exactly what NVIDIA's internal GPUMon does with *D-Notifier Limit = D1 (Unlimited)*.
+The exe is not code-signed, so SmartScreen may show a warning. Release builds are produced by GitHub Actions from this source, with a SHA-256 file attached.
 
 ## Limitations
 
-- DNFix **reacts** to the cap; it can't stop the EC from sending it. Each cap is undone in about 0.5 s.
-- It relies on an **undocumented** NvAPI interface. A future NVIDIA driver could break it; the log will tell you.
-- If your cap comes from a real power or heat limit, the safety guards will (correctly) leave it alone.
+- It undoes the cap after it happens (within ~0.5 s); it does not stop the EC from sending it.
+- It uses an undocumented NvAPI function (`0x48E0847D`). A driver update may break it; the log will show an error if so.
+- Tested on Dell G16 7630 with RTX 4070 Laptop GPU, driver 617.14. Reports from other models are welcome in Issues.
 
 ## Credits
 
-The mechanism — EC → D-Notifier → `NV2080_CTRL_CMD_PERF_SET_AUX_POWER_STATE`, NvAPI id `0x48E0847D`, index 99 → P0 — was reverse-engineered by **[AmmarSaleh50](https://github.com/AmmarSaleh50)** in [dell-g16-g15-laptop-mode-gpu-cap-fix](https://github.com/AmmarSaleh50/dell-g16-g15-laptop-mode-gpu-cap-fix) (MIT). Huge thanks. DNFix is an independent implementation that turns it into a one-click tray app with safety guards.
+The mechanism was found by [AmmarSaleh50](https://github.com/AmmarSaleh50) in [dell-g16-g15-laptop-mode-gpu-cap-fix](https://github.com/AmmarSaleh50/dell-g16-g15-laptop-mode-gpu-cap-fix) (MIT). This project is a separate implementation that adds installation, autostart, a tray UI and the safety checks above.
 
-## Build
+## Building
 
 ```sh
 x86_64-w64-mingw32-windres res/dnfix.rc -O coff -o dnfix.res.o
@@ -97,27 +54,18 @@ x86_64-w64-mingw32-gcc -O2 -s -municode -Wl,--subsystem,windows -o dnfix.exe src
 
 ## License
 
-MIT. Provided as-is, use at your own risk. Not affiliated with Dell or NVIDIA.
+MIT. No warranty; use at your own risk. Not affiliated with Dell or NVIDIA.
 
 ---
 
 ## Türkçe
 
-**Dell G15 5530 / G16 7630'da GPU 30 W'a mı kilitleniyor? Tek tıkla düzelt.**
+Dell G16 7630 ve G15 5530'da GPU güç limitinin 25/30/45 W'ta takılı kalması sorununu giderir.
 
-Ekran kartın ~140 W'ta çalışması gerekirken oyun ortasında, açılışta ya da uykudan sonra rastgele **25/30/45 W'a** düşüyor, FPS çöküyor. Adaptör takılı, laptop masada, sıcaklıklar normal.
+**Sebep:** Laptopun gömülü denetleyicisi (EC), GPU'ya ACPI üzerinden D-Notifier sinyali gönderiyor; NVIDIA sürücüsü bunu uygulayıp güç limitini düşürüyor. GPUMon'da D-Notifier Limit'i D1 (Unlimited) yapmak sorunu geçici olarak çözüyor. BIOS 1.18 ve sonrasında VBIOS güncellemesi artık işe yaramıyor.
 
-**Sebep:** Laptopun gömülü denetleyicisi (EC), GPU'ya ACPI üzerinden **D-Notifier** sinyali gönderiyor; NVIDIA sürücüsü bunu uygulayıp GPU'yu düşük güç kademesine indiriyor. Dell buna "Laptop Mode" diyor. BIOS, sürücü ve Dell desteği çözmedi.
+**Çalışma şekli:** Tepside çalışır, limiti 0,5 sn'de bir okur, düştüğünde `nvapi64.dll` üzerinden P0'a geri alır. GPU 95 °C ve üzerindeyse veya adaptör takılıyken pil boşalıyorsa müdahale etmez.
 
-**DNFix:** Saatin yanında durur, kilit geldiği an (~0,5 sn) GPU'yu tam güce geri alır.
-
-**Kurulum:**
-1. [Releases](../../releases/latest)'ten **`dnfix.exe`**'yi indir.
-2. Çift tıkla → **Evet**. Panel açılır, saatin yanına simge gelir. Yönetici izni gerekmez, Windows'la başlar.
-3. Simgeye tıkla → panel. Sağ tık → Göster · Şimdi düzelt · Logu aç · Kaldır · Çıkış.
-
-**Güvenlik:** GPU 95 °C'yi geçerse veya adaptör takılıyken pil boşalıyorsa müdahale etmez. BIOS'a, firmware'e, Secure Boot'a dokunmaz; anti-cheat ile sorun çıkarmaz.
-
-SmartScreen uyarısı çıkarsa: *Ek bilgi → Yine de çalıştır*. Exe, GitHub Actions ile doğrudan bu koddan derlenir.
+**Kullanım:** Releases'ten `dnfix.exe`'yi indir ve çalıştır. `%LOCALAPPDATA%\DNFix` klasörüne kurulur, Windows açılışında başlar. Tepsi simgesinden durumu görebilir, logu açabilir veya kaldırabilirsin. Yönetici izni gerekmez.
 
 **Teşekkür:** Mekanizmayı bulan [AmmarSaleh50](https://github.com/AmmarSaleh50/dell-g16-g15-laptop-mode-gpu-cap-fix).
